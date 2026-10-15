@@ -5,6 +5,7 @@ import typing
 from typing import TYPE_CHECKING
 
 from core import color, image
+from core.startup_notice import global_news_close_position
 from core.color import match_rgb_feature
 from core.exception import RequestHumanTakeOver, FunctionCallTimeout, PackageIncorrect
 from module.main_story import set_acc_and_auto
@@ -291,7 +292,7 @@ GAME_ONE_TIME_POP_UPS = {
         'main_page_draw-card-point-exchange-to-stone-piece-notice': (933, 155)
     },
     'Global': {
-        'main_page_news': (1239, 50),
+        'main_page_news': global_news_close_position(),
         'main_page_notice2': (936, 96),
         'main_page_welcome-reward': (640, 548),
         'main_page_item-expired-notice': (922, 159),

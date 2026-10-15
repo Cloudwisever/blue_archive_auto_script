@@ -17,6 +17,7 @@ import requests
 import module.explore_tasks.explore_task
 from core import position, picture, utils
 from core.config.config_set import ConfigSet
+from core.startup_notice import global_news_close_position
 from core.device import emulator_manager
 from core.device.Control import Control
 from core.device.Screenshot import Screenshot
@@ -612,6 +613,8 @@ class Baas_thread:
         LogTraceback(title, message, self)
 
     def to_main_page(self, skip_first_screenshot=False):
+        news_close = global_news_close_position() if self.server == "Global" else (1239, 50)
+        fallback_close = global_news_close_position((1238, 45)) if self.server == "Global" else (1238, 45)
         img_reactions = {
             # 'normal_task_fight-pause': (908, 508),
             # 'normal_task_retreat-notice': (768, 507),
@@ -703,7 +706,7 @@ class Baas_thread:
                 'main_page_fieldwork-notice': (1117, 190),
             },
             'Global': {
-                'main_page_news': (1239, 50),
+                'main_page_news': news_close,
                 'main_page_login-store': (883, 162),
                 'main_page_notice2': (936, 96),
                 'main_page_welcome-reward': (640, 548),
@@ -721,7 +724,7 @@ class Baas_thread:
             # "fighting_feature": (1226, 51)
         }
         picture.co_detect(self, ["main_page"], rgb_possibles, None, img_reactions, skip_first_screenshot,
-                          tentative_click=True)
+                          tentative_click=True, tentative_x=fallback_close[0], tentative_y=fallback_close[1])
 
     def init_image_resource(self):
         return position.init_image_data(self)
