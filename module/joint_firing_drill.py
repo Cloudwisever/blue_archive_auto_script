@@ -28,6 +28,8 @@ def to_joint_firing_menu(self):
         "reward_acquired": (640, 100)
     }
     img_ends = [("drill_select-drill-menu", 0.95)]
+    if self.server == "Global":
+        img_ends.append(("drill_select-drill-menu-current", 0.95))
     img_possibles = {
         "main_page_bus": drill_position[self.server],
         "drill_Season-Record": (119, 101),
@@ -46,6 +48,8 @@ def check_drill_state(self):
         ["Defense", False],
         ["Shooting", False]
     ]
+    if self.server == "Global":
+        state_checked.append(["Escort", False])
 
     for i in range(0, 3):  # try 3 time as picture loading need time
         if i >= 1:
@@ -53,6 +57,9 @@ def check_drill_state(self):
             self.update_screenshot_array()
         for t in state_checked:
             if t[1]:
+                continue
+            # The yellow open banner alone does not identify the drill type.
+            if t[0] == "Escort" and not image.compare_image(self, "drill_Escort-name"):
                 continue
             for s in state:
                 img_name = "drill_" + t[0] + "-" + s
@@ -113,6 +120,7 @@ def to_drill(self, drill_name):
             "Assault": (166, 440),
             "Defense": (716, 396),
             "Shooting": (1113, 343),
+            "Escort": (716, 396),
         },
         "JP": {
             "Assault": (182, 363),
@@ -129,6 +137,8 @@ def to_drill(self, drill_name):
         'normal_task_fight-confirm': (1168, 659),
         "drill_drill-finish": (644, 525)
     }
+    if self.server == "Global":
+        img_possibles["drill_select-drill-menu-current"] = position[self.server][drill_name]
     picture.co_detect(self, None, None, img_ends, img_possibles, True)
 
 
@@ -141,7 +151,7 @@ def get_drill_ticket(self):
         "JP": (938, 95, 975, 117),
     }
     text = self.ocr.get_region_res(self, region[self.identifier], 'en-us', "Drill Ticket Count")
-    if text[0] in ['0', '1', '2', '3', '4', '5']:
+    if text[0] in ['0', '1', '2', '3', '4', '5', '6']:
         return int(text[0])
     else:
         self.logger.info("Drill Ticket Num Unknown. Assume Enough.")

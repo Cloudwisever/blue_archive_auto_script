@@ -1,6 +1,10 @@
 prefix = 'drill'
 path = 'joint_firing_drill'
 x_y_range = {
+    'select-drill-menu-current': (103, 8, 310, 35),
+    'Escort-name': (667, 330, 786, 356),
+    'Escort-open': (620, 188, 728, 216),
+
     "select-drill-menu": (97, 6, 312, 61),
 
     "Assault-fighting": (74, 199, 179, 221),
