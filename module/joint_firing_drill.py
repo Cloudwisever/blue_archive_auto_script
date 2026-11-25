@@ -4,17 +4,46 @@ from core.image import compare_rgb
 from module.main_story import auto_fight
 
 
+def _is_escort_stage(self):
+    return (getattr(self, "identifier", None) == "Global_en-us"
+            and getattr(self, "latest_img_array", None) is not None
+            and image.compare_image(self, "drill_Escort-stage-menu"))
+
+
+def _escort_detail_state(self):
+    if not _is_escort_stage(self):
+        return None
+    if image.compare_image(self, "drill_Escort-forfeit"):
+        return "fighting"
+    # Never treat an unrecognized bottom-right button as Start: it may be
+    # Forfeit. Require positive text recognition for a new exam.
+    ocr = getattr(self, "ocr", None)
+    if ocr is not None:
+        text = ocr.get_region_res(self, (1080, 636, 1240, 672), "en-us", "Drill Start Button")
+        label = "".join(c for c in " ".join(text or []).lower() if c.isalnum())
+        if label in ("start", "startdrill", "startexam"):
+            return "open"
+    return None
+
+
 def implement(self):
     if self.server == "JP":
         return True
+    if getattr(self, "identifier", None) == "Global_en-us":
+        self.update_screenshot_array()
+        if _is_escort_stage(self):
+            state = check_drill_state(self)
+            if not state:
+                self.logger.warning("Escort detail state unknown; stop without starting or forfeiting")
+                return False
+            return solve_drill(self, state) is not False
     self.to_main_page()
     to_joint_firing_menu(self)
     state = check_drill_state(self)
     if not state:
         self.logger.info("No drill open.")
         return True
-    solve_drill(self, state)
-    return True
+    return solve_drill(self, state) is not False
 
 
 def to_joint_firing_menu(self):
@@ -29,7 +58,7 @@ def to_joint_firing_menu(self):
     }
     img_ends = [("drill_select-drill-menu", 0.95)]
     if self.server == "Global":
-        img_ends.append(("drill_select-drill-menu-current", 0.95))
+        img_ends.extend([("drill_select-drill-menu-current", 0.95), "drill_Escort-stage-menu"])
     img_possibles = {
         "main_page_bus": drill_position[self.server],
         "drill_Season-Record": (119, 101),
@@ -41,6 +70,13 @@ def to_joint_firing_menu(self):
 
 def check_drill_state(self):
     self.logger.info("Get Drill State.")
+    if _is_escort_stage(self):
+        current = _escort_detail_state(self)
+        if current:
+            self.logger.info("Escort detail state: " + current)
+            return ("Escort", current)
+        self.logger.warning("Cannot identify Escort Start/Forfeit button")
+        return False
     state = ["fighting", "open", "lock", "next"]
     open_state = False
     state_checked = [
@@ -85,10 +121,16 @@ def solve_drill(self, state):
     drill_name = state[0]
     drill_state = state[1]
     to_drill(self, drill_name)
+    if _is_escort_stage(self):
+        drill_state = _escort_detail_state(self)
+        if drill_state is None:
+            self.logger.warning("Escort detail state unknown; stop without consuming a ticket")
+            return False
     drill_ticket = get_drill_ticket(self)
 
     if drill_state == "fighting":
-        finish_existing_drill(self)
+        if finish_existing_drill(self) is False:
+            return False
         if self.config.drill_enable_sweep and drill_ticket > 0:
             self.logger.info("Sweep drill.")
             sweep_drill(self, drill_name, drill_ticket)
@@ -98,7 +140,8 @@ def solve_drill(self, state):
         return
     if drill_state == "open" and drill_ticket > 0:
         drill_ticket -= 1
-        fight_one_drill(self, True)
+        if fight_one_drill(self, True) is False:
+            return False
     if self.config.drill_enable_sweep and drill_ticket > 0:
         self.logger.info("Sweep drill.")
         sweep_drill(self, drill_name, drill_ticket)
@@ -110,6 +153,8 @@ def get_drill_fighting_state(self):
 
 
 def to_drill(self, drill_name):
+    if drill_name == "Escort" and _is_escort_stage(self):
+        return
     position = {
         "CN": {
             "Assault": (166, 440),
@@ -130,6 +175,7 @@ def to_drill(self, drill_name):
     }
 
     img_ends = [
+        "drill_Escort-stage-menu",
         "drill_Season-Record",
     ]
     img_possibles = {
@@ -150,17 +196,22 @@ def get_drill_ticket(self):
         "Global_ko-kr": (928, 95, 975, 117),
         "JP": (938, 95, 975, 117),
     }
-    text = self.ocr.get_region_res(self, region[self.identifier], 'en-us', "Drill Ticket Count")
-    if text[0] in ['0', '1', '2', '3', '4', '5', '6']:
+    escort = _is_escort_stage(self)
+    area = (995, 94, 1010, 119) if escort else region[self.identifier]
+    text = self.ocr.get_region_res(self, area, 'en-us', "Drill Ticket Count")
+    if text and text[0] in ['0', '1', '2', '3', '4', '5', '6']:
         return int(text[0])
     else:
+        if escort:
+            raise RuntimeError("Escort ticket count unreadable; stop instead of guessing")
         self.logger.info("Drill Ticket Num Unknown. Assume Enough.")
         return 3
 
 
 def fight_one_drill(self, start=False, last=1):
     if start:
-        start_drill(self)
+        if start_drill(self) is False:
+            return False
         last = 1
     difficulty = self.config.drill_difficulty_list
     formation_num = self.config.drill_fight_formation_list
@@ -184,18 +235,28 @@ def to_drill_information(self, difficulty):
     img_ends = "drill_drill-information"
     img_possibles = {
         "drill_Season-Record": (1190, difficulty_y[difficulty]),
+        "drill_Escort-stage-menu": (1190, difficulty_y[difficulty]),
     }
     picture.co_detect(self, None, None, img_ends, img_possibles, True)
 
 
 def start_drill(self):
+    if _is_escort_stage(self):
+        current = _escort_detail_state(self)
+        if current == "fighting":
+            self.logger.info("Drill already started; keep existing progress")
+            return True
+        if current != "open":
+            self.logger.warning("Start button not confirmed; do not click")
+            return False
     self.logger.info("Start Drill.")
     img_possibles = {
         "drill_Season-Record": (1148, 647),
+        "drill_Escort-stage-menu": (1148, 647),
     }
     img_ends = "drill_start-drill-notice"
     picture.co_detect(self, None, None, img_ends, img_possibles, True)
-    img_ends = "drill_Season-Record"
+    img_ends = ["drill_Season-Record", "drill_Escort-stage-menu"]
     img_possibles = {
         "drill_start-drill-notice": (765, 503),
     }
@@ -238,13 +299,17 @@ def finish_existing_drill(self):
             self.logger.info("Drill fight [ " + str(last) + " ] finished.")
             continue
         else:
+            if _is_escort_stage(self):
+                self.logger.warning("Escort progress unreadable; stop instead of reusing a finished formation")
+                return False
             self.logger.info("Unknown drill fight [ " + str(last) + " ] state. Assume not finished.")
             break
-    fight_one_drill(self, False, last)
+    return fight_one_drill(self, False, last)
 
 
 def wait_drill_fight_finish(self):
     img_ends = [
+        "drill_Escort-stage-menu",
         "drill_Season-Record",
         "drill_drill-finish",
     ]

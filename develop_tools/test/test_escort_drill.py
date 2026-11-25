@@ -74,4 +74,115 @@ class EscortDrillTests(unittest.TestCase):
         device.ocr.get_region_res.return_value=['6']
         self.assertEqual(drill.get_drill_ticket(device),6)
 
+class EscortResumeTests(unittest.TestCase):
+    setUp = EscortDrillTests.setUp
+    device = EscortDrillTests.device
+    def detail(self):
+        device=self.device()
+        path=os.environ.get('BAAS_ESCORT_DETAIL_SCREENSHOT')
+        if not path:self.skipTest('Set BAAS_ESCORT_DETAIL_SCREENSHOT')
+        device.latest_img_array=cv2.resize(cv2.imread(path),(1280,720),interpolation=cv2.INTER_AREA)
+        device.to_main_page=Mock()
+        return device
+
+    def test_detail_is_not_overview(self):
+        device=self.detail()
+        self.assertFalse(image.compare_image(device,'drill_select-drill-menu-current',.95))
+
+    def test_active_detail_is_fighting_not_no_drill_open(self):
+        for scale in [1,1.5,2]:
+            device=self.detail()
+            device.latest_img_array=cv2.resize(device.latest_img_array,(int(1280*scale),int(720*scale)))
+            device.ratio=scale
+            self.assertEqual(drill.check_drill_state(device),('Escort','fighting'))
+
+    def test_task_started_on_active_detail_does_not_leave_or_restart(self):
+        device=self.detail()
+        with patch.object(drill,'solve_drill') as solve,patch.object(drill,'to_joint_firing_menu') as menu:
+            self.assertTrue(drill.implement(device))
+        device.to_main_page.assert_not_called()
+        menu.assert_not_called()
+        solve.assert_called_once_with(device,('Escort','fighting'))
+
+    def test_to_drill_is_noop_on_existing_detail(self):
+        device=self.detail()
+        with patch.object(picture,'co_detect') as detect:
+            drill.to_drill(device,'Escort')
+        detect.assert_not_called()
+        device.click.assert_not_called()
+
+    def test_stale_open_state_resumes_without_start_or_ticket_subtraction(self):
+        device=self.detail()
+        device.config=SimpleNamespace(drill_enable_sweep=True)
+        with patch.object(drill,'to_drill'),patch.object(drill,'get_drill_ticket',return_value=2),patch.object(drill,'finish_existing_drill') as finish,patch.object(drill,'fight_one_drill') as fight,patch.object(drill,'sweep_drill') as sweep:
+            drill.solve_drill(device,('Escort','open'))
+        finish.assert_called_once_with(device)
+        fight.assert_not_called()
+        sweep.assert_called_once_with(device,'Escort',2)
+
+    def test_start_is_idempotent_and_does_not_click_forfeit(self):
+        device=self.detail()
+        with patch.object(picture,'co_detect') as detect:
+            drill.start_drill(device)
+        detect.assert_not_called()
+        device.click.assert_not_called()
+
+    def test_detail_ticket_ocr_reads_numerator_and_not_title(self):
+        device=self.detail();device.ocr=Mock()
+        device.ocr.get_region_res.return_value=['2']
+        self.assertEqual(drill.get_drill_ticket(device),2)
+        self.assertEqual(device.ocr.get_region_res.call_args.args[1],(995,94,1010,119))
+
+    def test_unknown_detail_ticket_ocr_stops_instead_of_guessing(self):
+        device=self.detail();device.ocr=Mock()
+        device.ocr.get_region_res.return_value=[]
+        with self.assertRaises(RuntimeError):drill.get_drill_ticket(device)
+
+    def test_detail_is_valid_end_after_a_battle(self):
+        device=self.detail()
+        device.update_screenshot_array.side_effect=RuntimeError('detail not recognized')
+        with patch.object(picture.color,'wait_loading'),patch.object(picture,'deal_with_pop_ups',return_value=False):
+            self.assertEqual(drill.wait_drill_fight_finish(device),'drill_Escort-stage-menu')
+
+    def test_unknown_forfeit_button_cannot_be_treated_as_start(self):
+        device=self.detail();device.ocr=Mock()
+        device.latest_img_array[636:665,1120:1225]=0
+        device.ocr.get_region_res.return_value=['Forfeit']
+        with patch.object(picture,'co_detect') as detect:
+            self.assertFalse(drill.start_drill(device))
+        detect.assert_not_called();device.click.assert_not_called()
+
+    def test_new_exam_requires_positive_start_text(self):
+        device=self.detail();device.ocr=Mock()
+        device.latest_img_array[636:665,1120:1225]=0
+        device.ocr.get_region_res.return_value=['Start','Drill']
+        self.assertEqual(drill.check_drill_state(device),('Escort','open'))
+
+    def test_already_paid_exam_can_resume_with_zero_remaining_tickets(self):
+        device=self.detail();device.config=SimpleNamespace(drill_enable_sweep=True)
+        with patch.object(drill,'to_drill'),patch.object(drill,'get_drill_ticket',return_value=0),patch.object(drill,'finish_existing_drill') as finish,patch.object(drill,'fight_one_drill') as fight,patch.object(drill,'sweep_drill') as sweep:
+            drill.solve_drill(device,('Escort','fighting'))
+        finish.assert_called_once_with(device)
+        fight.assert_not_called();sweep.assert_not_called()
+
+    def test_native_progress_selects_next_unfinished_round(self):
+        for completed in [0,1,2]:
+            device=self.detail()
+            import json
+            device.rgb_feature=json.loads((ROOT/'src/rgb_feature/Global_en-us.json').read_text())['rgb_feature']
+            for x in [756,790][:completed]:
+                device.latest_img_array[672,x]=(100,230,180)
+            with patch.object(drill,'fight_one_drill',return_value=True) as fight:
+                self.assertTrue(drill.finish_existing_drill(device))
+            fight.assert_called_once_with(device,False,completed+1)
+
+    def test_unknown_progress_does_not_reuse_round_one(self):
+        device=self.detail()
+        import json
+        device.rgb_feature=json.loads((ROOT/'src/rgb_feature/Global_en-us.json').read_text())['rgb_feature']
+        device.latest_img_array[672,756]=0
+        with patch.object(drill,'fight_one_drill') as fight:
+            self.assertFalse(drill.finish_existing_drill(device))
+        fight.assert_not_called()
+
 if __name__=='__main__':unittest.main()

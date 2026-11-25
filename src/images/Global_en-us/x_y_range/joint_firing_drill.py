@@ -1,7 +1,10 @@
 prefix = 'drill'
 path = 'joint_firing_drill'
 x_y_range = {
-    'select-drill-menu-current': (103, 8, 310, 35),
+    'Escort-stage-menu': (740, 77, 960, 113),
+    'Escort-forfeit': (1120, 636, 1225, 665),
+
+    'select-drill-menu-current': (40, 82, 278, 123),
     'Escort-name': (667, 330, 786, 356),
     'Escort-open': (620, 188, 728, 216),
 
