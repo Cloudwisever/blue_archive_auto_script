@@ -196,4 +196,58 @@ class EscortResumeTests(unittest.TestCase):
             self.assertEqual(drill.check_drill_state(device),('Escort','open'))
             device.click.assert_not_called()
 
+
+
+class EscortSweepPopupTests(unittest.TestCase):
+    setUp = EscortDrillTests.setUp
+
+    def popup(self):
+        path=os.environ.get('BAAS_ESCORT_SWEEP_SCREENSHOT')
+        if not path:self.skipTest('Set BAAS_ESCORT_SWEEP_SCREENSHOT')
+        frame=cv2.imread(path)
+        self.assertIsNotNone(frame)
+        return SimpleNamespace(identifier='Global_en-us',server='Global',ratio=1,
+            latest_img_array=cv2.resize(frame,(1280,720),interpolation=cv2.INTER_AREA),
+            logger=Mock(),click=Mock(),flag_run=True,is_android_device=False,
+            rgb_feature={},screenshot_interval=0,update_screenshot_array=Mock())
+
+    def test_current_sweep_popup_is_recognized_at_multiple_scales(self):
+        for scale in [1,1.5,2]:
+            device=self.popup()
+            device.latest_img_array=cv2.resize(device.latest_img_array,(int(1280*scale),int(720*scale)))
+            device.ratio=scale
+            device.update_screenshot_array.side_effect=RuntimeError('popup not recognized')
+            with patch.object(picture.color,'wait_loading'),patch.object(picture.color,'match_rgb_feature',return_value=False),patch.object(picture,'deal_with_pop_ups',return_value=False):
+                result=picture.co_detect(device,img_ends=['drill_sweep-menu','drill_sweep-menu2'],skip_first_screenshot=True)
+            self.assertIn(result,['drill_sweep-menu','drill_sweep-menu2'])
+            device.click.assert_not_called()
+
+    def test_new_popup_template_does_not_match_stage_screen(self):
+        path=os.environ.get('BAAS_ESCORT_READY_SCREENSHOT')
+        if not path:self.skipTest('Set BAAS_ESCORT_READY_SCREENSHOT')
+        device=self.popup()
+        device.latest_img_array=cv2.resize(cv2.imread(path),(1280,720),interpolation=cv2.INTER_AREA)
+        self.assertFalse(image.compare_image(device,'drill_sweep-menu2'))
+
+    def test_sweep_flow_routes_current_popup_to_start_sweep(self):
+        device=self.popup()
+        calls=[]
+        def detect(dev,rgb_ends,rgb_reactions,img_ends,img_reactions,skip):
+            calls.append((img_ends,img_reactions))
+            if len(calls)==1:
+                matches=[key for key in img_ends if image.compare_image(dev,key)]
+                self.assertTrue(matches,'Sweep popup must end the opening stage')
+                return matches[0]
+            self.assertEqual(img_ends,'drill_sweep-complete')
+            key=calls[0][0][1]
+            self.assertTrue(image.compare_image(dev,key))
+            x,y=img_reactions[key]
+            self.assertTrue(737<x<1055 and 430<y<500,'Start Sweep click must hit yellow button')
+            dev.click(x,y)
+            return img_ends
+        with patch.object(drill,'to_drill'),patch.object(picture,'co_detect',side_effect=detect):
+            drill.sweep_drill(device,'Escort',1)
+        self.assertEqual(len(calls),2)
+        device.click.assert_any_call(880,462)
+
 if __name__=='__main__':unittest.main()
