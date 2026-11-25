@@ -21,7 +21,7 @@ def _escort_detail_state(self):
     if ocr is not None:
         text = ocr.get_region_res(self, (1080, 636, 1240, 672), "en-us", "Drill Start Button")
         label = "".join(c for c in " ".join(text or []).lower() if c.isalnum())
-        if label in ("start", "startdrill", "startexam"):
+        if label in ("start", "startdrill", "drillstart", "startexam"):
             return "open"
     return None
 

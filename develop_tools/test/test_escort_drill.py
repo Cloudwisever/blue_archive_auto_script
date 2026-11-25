@@ -185,4 +185,15 @@ class EscortResumeTests(unittest.TestCase):
             self.assertFalse(drill.finish_existing_drill(device))
         fight.assert_not_called()
 
+    def test_actual_ready_screen_accepts_drill_start_label(self):
+        path=os.environ.get('BAAS_ESCORT_READY_SCREENSHOT')
+        if not path:self.skipTest('Set BAAS_ESCORT_READY_SCREENSHOT')
+        for tokens in [['Drill Start'],['Drill','Start']]:
+            device=self.device()
+            device.latest_img_array=cv2.resize(cv2.imread(path),(1280,720),interpolation=cv2.INTER_AREA)
+            device.ocr=Mock();device.ocr.get_region_res.return_value=tokens
+            self.assertFalse(image.compare_image(device,'drill_Escort-forfeit'))
+            self.assertEqual(drill.check_drill_state(device),('Escort','open'))
+            device.click.assert_not_called()
+
 if __name__=='__main__':unittest.main()
