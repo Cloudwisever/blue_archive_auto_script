@@ -197,15 +197,20 @@ def get_drill_ticket(self):
         "JP": (938, 95, 975, 117),
     }
     escort = _is_escort_stage(self)
-    area = (995, 94, 1010, 119) if escort else region[self.identifier]
-    text = self.ocr.get_region_res(self, area, 'en-us', "Drill Ticket Count")
-    if text and text[0] in ['0', '1', '2', '3', '4', '5', '6']:
-        return int(text[0])
+    if self.identifier == "Global_en-us":
+        # Current Global drill detail screens show the ticket numerator in the
+        # single-digit slot; keep the old region as fallback for older layouts.
+        areas = [(995, 94, 1010, 119), region[self.identifier]]
     else:
-        if escort:
-            raise RuntimeError("Escort ticket count unreadable; stop instead of guessing")
-        self.logger.info("Drill Ticket Num Unknown. Assume Enough.")
-        return 3
+        areas = [region[self.identifier]]
+    for area in areas:
+        text = self.ocr.get_region_res(self, area, 'en-us', "Drill Ticket Count")
+        if text and text[0] in ['0', '1', '2', '3', '4', '5', '6']:
+            return int(text[0])
+    if escort or self.identifier == "Global_en-us":
+        raise RuntimeError("Drill ticket count unreadable; stop instead of guessing")
+    self.logger.info("Drill Ticket Num Unknown. Assume Enough.")
+    return 3
 
 
 def fight_one_drill(self, start=False, last=1):

@@ -74,6 +74,45 @@ class EscortDrillTests(unittest.TestCase):
         device.ocr.get_region_res.return_value=['6']
         self.assertEqual(drill.get_drill_ticket(device),6)
 
+    def test_global_ticket_count_uses_single_digit_area_before_legacy(self):
+        device=SimpleNamespace(identifier='Global_en-us',ocr=Mock(),logger=Mock())
+        seen=[]
+        def ocr_res(dev,area,lang,name):
+            seen.append(area)
+            return ['0'] if area==(995,94,1010,119) else ['T']
+        device.ocr.get_region_res.side_effect=ocr_res
+        with patch.object(drill,'_is_escort_stage',return_value=False):
+            self.assertEqual(drill.get_drill_ticket(device),0)
+        self.assertEqual(seen,[(995,94,1010,119)])
+
+    def test_global_ticket_count_falls_back_to_legacy_region(self):
+        device=SimpleNamespace(identifier='Global_en-us',ocr=Mock(),logger=Mock())
+        seen=[]
+        def ocr_res(dev,area,lang,name):
+            seen.append(area)
+            return [] if area==(995,94,1010,119) else ['2']
+        device.ocr.get_region_res.side_effect=ocr_res
+        with patch.object(drill,'_is_escort_stage',return_value=False):
+            self.assertEqual(drill.get_drill_ticket(device),2)
+        self.assertEqual(seen,[(995,94,1010,119),(938,95,975,117)])
+
+    def test_global_unreadable_ticket_count_stops_instead_of_assuming(self):
+        device=SimpleNamespace(identifier='Global_en-us',ocr=Mock(),logger=Mock())
+        device.ocr.get_region_res.return_value=[]
+        with patch.object(drill,'_is_escort_stage',return_value=False):
+            with self.assertRaises(RuntimeError):drill.get_drill_ticket(device)
+
+    def test_open_drill_with_zero_tickets_skips_start_and_sweep(self):
+        device=SimpleNamespace(identifier='Global_en-us',server='Global',logger=Mock(),
+            config=SimpleNamespace(drill_enable_sweep=True))
+        with patch.object(drill,'to_drill'),patch.object(drill,'_is_escort_stage',return_value=False),patch.object(drill,'get_drill_ticket',return_value=0),patch.object(drill,'finish_existing_drill') as finish,patch.object(drill,'fight_one_drill') as fight,patch.object(drill,'sweep_drill') as sweep:
+            result=drill.solve_drill(device,('Assault','open'))
+        self.assertIsNone(result)
+        finish.assert_not_called()
+        fight.assert_not_called()
+        sweep.assert_not_called()
+        self.assertTrue(any('No drill ticket left' in str(c) for c in device.logger.info.call_args_list))
+
 class EscortResumeTests(unittest.TestCase):
     setUp = EscortDrillTests.setUp
     device = EscortDrillTests.device
