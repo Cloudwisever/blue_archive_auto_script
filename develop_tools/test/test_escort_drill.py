@@ -74,27 +74,36 @@ class EscortDrillTests(unittest.TestCase):
         device.ocr.get_region_res.return_value=['6']
         self.assertEqual(drill.get_drill_ticket(device),6)
 
-    def test_global_ticket_count_uses_single_digit_area_before_legacy(self):
+    def test_parse_ticket_count_uses_numerator_before_slash(self):
+        self.assertEqual(drill._parse_ticket_count('0/6'),0)
+        self.assertEqual(drill._parse_ticket_count('1110/6'),0)
+        self.assertEqual(drill._parse_ticket_count('12/6'),2)
+        self.assertEqual(drill._parse_ticket_count(' 0/6'),0)
+        self.assertEqual(drill._parse_ticket_count('2'),2)
+        self.assertIsNone(drill._parse_ticket_count('UT'))
+        self.assertIsNone(drill._parse_ticket_count(''))
+
+    def test_global_ticket_count_reads_wide_fraction_strip(self):
         device=SimpleNamespace(identifier='Global_en-us',ocr=Mock(),logger=Mock())
         seen=[]
         def ocr_res(dev,area,lang,name):
             seen.append(area)
-            return ['0'] if area==(995,94,1010,119) else ['T']
+            return '0/6'
         device.ocr.get_region_res.side_effect=ocr_res
         with patch.object(drill,'_is_escort_stage',return_value=False):
             self.assertEqual(drill.get_drill_ticket(device),0)
-        self.assertEqual(seen,[(995,94,1010,119)])
+        self.assertEqual(seen,[(1040,96,1100,120)])
 
-    def test_global_ticket_count_falls_back_to_legacy_region(self):
+    def test_global_ticket_count_falls_back_to_shifted_strip(self):
         device=SimpleNamespace(identifier='Global_en-us',ocr=Mock(),logger=Mock())
         seen=[]
         def ocr_res(dev,area,lang,name):
             seen.append(area)
-            return [] if area==(995,94,1010,119) else ['2']
+            return 'UT' if area==(1040,96,1100,120) else '2/6'
         device.ocr.get_region_res.side_effect=ocr_res
         with patch.object(drill,'_is_escort_stage',return_value=False):
             self.assertEqual(drill.get_drill_ticket(device),2)
-        self.assertEqual(seen,[(995,94,1010,119),(938,95,975,117)])
+        self.assertEqual(seen,[(1040,96,1100,120),(980,96,1120,120)])
 
     def test_global_unreadable_ticket_count_stops_instead_of_assuming(self):
         device=SimpleNamespace(identifier='Global_en-us',ocr=Mock(),logger=Mock())
@@ -112,6 +121,21 @@ class EscortDrillTests(unittest.TestCase):
         fight.assert_not_called()
         sweep.assert_not_called()
         self.assertTrue(any('No drill ticket left' in str(c) for c in device.logger.info.call_args_list))
+
+    def test_not_enough_ticket_notice_closes_popup_and_returns_no_ticket(self):
+        device=SimpleNamespace(identifier='Global_en-us',server='Global',logger=Mock(),click=Mock())
+        with patch.object(drill.picture,'co_detect',return_value='drill_not-enough-ticket'):
+            result=drill.start_drill(device)
+        self.assertEqual(result,'no_ticket')
+        device.click.assert_called_once_with(640,504)
+
+    def test_no_ticket_popup_is_treated_as_clean_skip(self):
+        device=SimpleNamespace(identifier='Global_en-us',server='Global',logger=Mock(),
+            config=SimpleNamespace(drill_enable_sweep=True))
+        with patch.object(drill,'to_drill'),patch.object(drill,'_is_escort_stage',return_value=False),patch.object(drill,'get_drill_ticket',return_value=1),patch.object(drill,'fight_one_drill',return_value='no_ticket'),patch.object(drill,'sweep_drill') as sweep:
+            result=drill.solve_drill(device,('Assault','open'))
+        self.assertIsNone(result)
+        sweep.assert_not_called()
 
 class EscortResumeTests(unittest.TestCase):
     setUp = EscortDrillTests.setUp
@@ -170,7 +194,7 @@ class EscortResumeTests(unittest.TestCase):
         device=self.detail();device.ocr=Mock()
         device.ocr.get_region_res.return_value=['2']
         self.assertEqual(drill.get_drill_ticket(device),2)
-        self.assertEqual(device.ocr.get_region_res.call_args.args[1],(995,94,1010,119))
+        self.assertEqual(device.ocr.get_region_res.call_args.args[1],(1040,96,1100,120))
 
     def test_unknown_detail_ticket_ocr_stops_instead_of_guessing(self):
         device=self.detail();device.ocr=Mock()

@@ -27,6 +27,7 @@ x_y_range = {
     "Season-Record": (30, 581, 208, 606),
     "drill-information": (513, 138, 764, 178),
     "start-drill-notice": (441, 322, 825, 393),
+    "not-enough-ticket": (440, 310, 850, 360),
     "drill-finish": (577, 109, 705, 147),
 
     "sweep-menu": (571, 179, 705, 215),

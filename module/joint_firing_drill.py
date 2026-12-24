@@ -1,7 +1,28 @@
+import re
+
 from core import picture, image
 from core.color import match_rgb_feature
 from core.image import compare_rgb
 from module.main_story import auto_fight
+
+
+_TICKET_FRACTION = re.compile(r'(\d)\s*/\s*\d')
+
+
+def _parse_ticket_count(value):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        if not value:
+            return None
+        value = value[0]
+    text = str(value).strip()
+    match = _TICKET_FRACTION.search(text)
+    if match:
+        return int(match.group(1))
+    if len(text) == 1 and text in ('0', '1', '2', '3', '4', '5', '6'):
+        return int(text)
+    return None
 
 
 def _is_escort_stage(self):
@@ -140,7 +161,10 @@ def solve_drill(self, state):
         return
     if drill_state == "open" and drill_ticket > 0:
         drill_ticket -= 1
-        if fight_one_drill(self, True) is False:
+        result = fight_one_drill(self, True)
+        if result == "no_ticket":
+            return
+        if result is False:
             return False
     if self.config.drill_enable_sweep and drill_ticket > 0:
         self.logger.info("Sweep drill.")
@@ -198,15 +222,23 @@ def get_drill_ticket(self):
     }
     escort = _is_escort_stage(self)
     if self.identifier == "Global_en-us":
-        # Current Global drill detail screens show the ticket numerator in the
-        # single-digit slot; keep the old region as fallback for older layouts.
+        # The drill name and ticket widget share one header row, so the
+        # numerator x-position shifts with the drill name. Read a wide strip
+        # and parse the digit immediately before "/" instead of trusting a
+        # fixed single-digit box that can overlap the title text.
+        areas = [(1040, 96, 1100, 120), (980, 96, 1120, 120)]
+        if escort:
+            areas.append((995, 94, 1010, 119))
+        areas.append(region[self.identifier])
+    elif escort:
         areas = [(995, 94, 1010, 119), region[self.identifier]]
     else:
         areas = [region[self.identifier]]
     for area in areas:
         text = self.ocr.get_region_res(self, area, 'en-us', "Drill Ticket Count")
-        if text and text[0] in ['0', '1', '2', '3', '4', '5', '6']:
-            return int(text[0])
+        count = _parse_ticket_count(text)
+        if count is not None:
+            return count
     if escort or self.identifier == "Global_en-us":
         raise RuntimeError("Drill ticket count unreadable; stop instead of guessing")
     self.logger.info("Drill Ticket Num Unknown. Assume Enough.")
@@ -215,7 +247,10 @@ def get_drill_ticket(self):
 
 def fight_one_drill(self, start=False, last=1):
     if start:
-        if start_drill(self) is False:
+        started = start_drill(self)
+        if started == "no_ticket":
+            return "no_ticket"
+        if started is False:
             return False
         last = 1
     difficulty = self.config.drill_difficulty_list
@@ -259,8 +294,14 @@ def start_drill(self):
         "drill_Season-Record": (1148, 647),
         "drill_Escort-stage-menu": (1148, 647),
     }
-    img_ends = "drill_start-drill-notice"
-    picture.co_detect(self, None, None, img_ends, img_possibles, True)
+    img_ends = ["drill_start-drill-notice"]
+    if self.identifier == "Global_en-us":
+        img_ends.append("drill_not-enough-ticket")
+    result = picture.co_detect(self, None, None, img_ends, img_possibles, True)
+    if result == "drill_not-enough-ticket":
+        self.click(640, 504)
+        self.logger.info("No drill ticket left.")
+        return "no_ticket"
     img_ends = ["drill_Season-Record", "drill_Escort-stage-menu"]
     img_possibles = {
         "drill_start-drill-notice": (765, 503),
